@@ -111,6 +111,20 @@ class Yard:
         mujoco.mj_forward(model, self.data)
         self._speed = np.zeros(2)
         self.fell = False
+        self.shove = np.zeros(2)  # N, somebody's hand on the dog's trunk, in world axes
+
+    def save(self) -> np.ndarray:
+        """Everything needed to carry on from this moment, as one vector."""
+        state = np.zeros(mujoco.mj_stateSize(self.model, mujoco.mjtState.mjSTATE_INTEGRATION))
+        mujoco.mj_getState(self.model, self.data, state, mujoco.mjtState.mjSTATE_INTEGRATION)
+        return np.hstack([self._speed, self.dog.last_action, state])
+
+    def restore(self, saved: np.ndarray) -> None:
+        self._speed = saved[:2].copy()
+        self.dog.last_action = saved[2:14].astype(np.float32)
+        mujoco.mj_setState(self.model, self.data, saved[14:], mujoco.mjtState.mjSTATE_INTEGRATION)
+        mujoco.mj_forward(self.model, self.data)
+        self.fell = False
 
     def t_pose(self) -> Pose:
         x, y = to_px(self.data.qpos[self._load : self._load + 2])
@@ -135,6 +149,7 @@ class Yard:
             before = self.dog.position(self.data)
             if not self.fell:
                 self.dog.walk(self.data, self._command(target, before))
+            self.data.xfrc_applied[self.dog.trunk, :2] = self.shove
             for _ in range(CONTROL_STEPS):
                 mujoco.mj_step(self.model, self.data)
             moved = (self.dog.position(self.data) - before) / period

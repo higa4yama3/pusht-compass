@@ -88,7 +88,7 @@ class Dog:
         self._qvel = np.array([joint.dofadr[0] for joint in joints])
         self._ctrl = np.array([model.actuator(f"{prefix}{name}").id for name in legs])
         trunk = model.body(f"{prefix}trunk")
-        self._trunk = trunk.id
+        self.trunk = trunk.id
         self._root = int(model.joint(int(trunk.jntadr[0])).qposadr[0])
         self._imu = model.site(f"{prefix}imu").id
         self._sensors = [f"{prefix}local_linvel", f"{prefix}gyro"]
@@ -98,7 +98,7 @@ class Dog:
         self._policy = onnxruntime.InferenceSession(
             str(ASSETS / "walk.onnx"), options, providers=["CPUExecutionProvider"]
         )
-        self._last_action = np.zeros(12, dtype=np.float32)
+        self.last_action = np.zeros(12, dtype=np.float32)
 
     def place(self, data: mujoco.MjData, x: float, y: float, yaw: float) -> None:
         half = yaw / 2
@@ -107,7 +107,7 @@ class Dog:
         ]  # fmt: skip
         data.qpos[self._qpos] = STAND
         data.ctrl[self._ctrl] = STAND
-        self._last_action = np.zeros(12, dtype=np.float32)
+        self.last_action = np.zeros(12, dtype=np.float32)
 
     def walk(self, data: mujoco.MjData, command: np.ndarray) -> None:
         """Set the leg targets for the next 0.02 s. `command` is forward, left (m/s), turn (rad/s)."""
@@ -118,23 +118,23 @@ class Dog:
                 down,
                 data.qpos[self._qpos] - STAND,
                 data.qvel[self._qvel],
-                self._last_action,
+                self.last_action,
                 np.clip(command, -COMMAND_LIMITS, COMMAND_LIMITS),
             ]
         ).astype(np.float32)
-        self._last_action = self._policy.run(None, {"obs": observation[None]})[0][0]
-        data.ctrl[self._ctrl] = self._last_action * ACTION_SCALE + STAND
+        self.last_action = self._policy.run(None, {"obs": observation[None]})[0][0]
+        data.ctrl[self._ctrl] = self.last_action * ACTION_SCALE + STAND
 
     def position(self, data: mujoco.MjData) -> np.ndarray:
-        return data.xpos[self._trunk][:2].copy()
+        return data.xpos[self.trunk][:2].copy()
 
     def yaw(self, data: mujoco.MjData) -> float:
-        rotation = data.xmat[self._trunk]
+        rotation = data.xmat[self.trunk]
         return math.atan2(rotation[3], rotation[0])
 
     def fallen(self, data: mujoco.MjData) -> bool:
         """Tipped past 60 degrees, or the trunk down near the floor."""
-        return bool(data.xmat[self._trunk][8] < 0.5 or data.xpos[self._trunk][2] < 0.15)
+        return bool(data.xmat[self.trunk][8] < 0.5 or data.xpos[self.trunk][2] < 0.15)
 
 
 def push_force(model: mujoco.MjModel, data: mujoco.MjData, geom: int) -> np.ndarray:
