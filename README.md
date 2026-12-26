@@ -17,6 +17,7 @@
 | コンパスで別のゴールへ運ぶ | 20 回中 12 回。転倒 0 |
 | 途中で立ちすくむ | 370 回中 49 回 |
 | 立ちすくんだあと、120秒で運び切る | 触らない 18%、60 N で1秒押す 46% |
+| 押す時機 | 犬だけを動かす押し方は、方策が見直す3秒前だと効かない。T ごと動かす押し方は、いつでも効く。予想は外れ |
 
 予想は測る前にコミットした。予想、結果、外れた案（押し相撲）の記録は [predictions/oyo2.md](predictions/oyo2.md) にある。
 
@@ -28,6 +29,7 @@ uv run python scripts/inu_carry.py --moved --device mps            # コンパ�
 uv run python scripts/inu_stalls.py 3001 3050 --output results/oyo2/inu/nudge/stalls --device mps  # 立ちすくみを集める
 uv run python scripts/inu_nudge.py run --device mps                # 触らない枝と、押す枝
 uv run python scripts/inu_nudge.py judge                           # 予想との照合
+uv run python scripts/inu_timing.py run --device mps               # 押す時機（judge で照合）
 uv run python scripts/inu_takes.py nudge 0 1 --device mps          # 動画の素材（carry 1007、carry 1010 --moved、desk 1007 も要る）
 uv run python scripts/inu_movie.py scene 1                         # 場面 1〜9 を描く（macOS の書体と ffmpeg が要る）
 uv run python scripts/inu_movie.py join                            # 1本につなぐ

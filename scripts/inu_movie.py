@@ -83,10 +83,12 @@ def on_the_desk() -> Iterator[np.ndarray]:
 
 
 def dog_carries() -> Iterator[np.ndarray]:
-    for frame in _replay("carry_1007", 0, 0, None, 2):
-        yield _caption(
-            frame, "同じ方策を、学習し直さずに犬へ載せる",
-            "同じ初期配置。大きさの比を保って広げ、時間を5倍に延ばす。T は 2.9 m 角", "2倍速",
+    for frame in _replay("carry_1007", 0, 0, None, 2, foot=PIPELINE_BAND):
+        yield _pipeline(
+            _caption(
+                frame, "同じ方策を、学習し直さずに犬へ載せる",
+                "同じ初期配置。大きさの比を保って広げ、時間を5倍に延ばす。T は 2.9 m 角", "2倍速",
+            )
         )  # fmt: skip
 
 
@@ -132,6 +134,10 @@ def same_moment() -> Iterator[np.ndarray]:
             if done:
                 note += "。運び切ったので終了" if side else f"。120秒待っても {cover[-1, 0]:.0%}"
             pen.text((left, 1010), note, SOFT, _font(30))
+        if index < FPS:  # the second of the push
+            left = WIDTH // 2 + MARGIN
+            pen.rounded_rectangle((left, 232, left + 30, 262), 4, fill=gym.HAND)
+            pen.text((left + 46, 247), "人の手（60 N）", INK, _font(32, True), anchor="lm")
         yield np.array(image)
 
 
@@ -227,17 +233,30 @@ SCENES = dict(
         start=1,
     )
 )  # fmt: skip
+PIPELINE_BAND = 200  # px kept clear at the bottom for the diagram
+LEARNED = "#DCE6F2"
+PIPELINE = (
+    ("T を押す方策", "机の手本で学習（拡散）", True),
+    ("大きさと時間の変換", "2.4 cm/px、時間は5倍", False),
+    ("踏ん張り", "遅れた分だけ速度を足す", False),
+    ("歩く方策", "強化学習で学習", True),
+    ("犬の12の関節", "", None),
+)
 # lookat, distance, azimuth, elevation
 STALL_VIEW = ([-0.25, 0.55, 0.1], 7.4, 292, -38)
 
 
-def _replay(name, side, start, end, stride, goal: Pose = DEFAULT_GOAL, view=None, width=WIDTH):
+def _replay(
+    name, side, start, end, stride, goal: Pose = DEFAULT_GOAL, view=None, width=WIDTH, foot=40
+):
     """Frames of a take from `start` to `end` seconds, `stride` times as fast as it happened."""
     tape = np.load(TAKES / f"{name}.npz")["tapes"][side]
     model = gym.model(goal, width, HEIGHT)
     data, renderer = mujoco.MjData(model), mujoco.Renderer(model, HEIGHT, width)
     camera = mujoco.MjvCamera()
-    lookat, camera.distance, camera.azimuth, camera.elevation = view or _view(model, tape)
+    lookat, camera.distance, camera.azimuth, camera.elevation = view or _view(
+        model, tape, foot=foot
+    )
     camera.lookat[:] = lookat
     stop = len(tape) if end is None else min(int(end * FPS), len(tape))
     for row in tape[int(start * FPS) : stop : stride]:
@@ -248,7 +267,7 @@ def _replay(name, side, start, end, stride, goal: Pose = DEFAULT_GOAL, view=None
         yield renderer.render().copy()
 
 
-def _view(model, tape: np.ndarray, elevation: float = 52.0):
+def _view(model, tape: np.ndarray, elevation: float = 52.0, foot: int = 40):
     """The closest camera that keeps the dog and the whole T below the captions, all the way through.
 
     Looks from the side the desk is drawn from: right is -x and up is -y.
@@ -278,7 +297,7 @@ def _view(model, tape: np.ndarray, elevation: float = 52.0):
                 left.min() > MARGIN
                 and left.max() < WIDTH - MARGIN
                 and down.min() > 200
-                and down.max() < HEIGHT - 40
+                and down.max() < HEIGHT - foot
             ):
                 return [middle[0], middle[1] + shift, 0.0], distance, 270, -elevation
     raise ValueError("nothing fits")
@@ -304,6 +323,28 @@ def _desk(t_pose, hands, goals) -> np.ndarray:
         center = tuple(int(v) for v in place(spot)[0])
         cv2.circle(image, center, int(15 * scale), _rgb(colour), -1, cv2.LINE_AA)
     return cv2.resize(image, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)
+
+
+def _pipeline(frame: np.ndarray) -> np.ndarray:
+    """What turns the policy's output into steps, along the bottom of the picture."""
+    image = Image.fromarray(frame)
+    pen = ImageDraw.Draw(image)
+    width, gap, top, height = 310, 50, HEIGHT - PIPELINE_BAND + 25, 100
+    for index, (name, note, learned) in enumerate(PIPELINE):
+        left, middle = MARGIN + index * (width + gap), top + height / 2
+        outline = gym.MAT if learned else FAINT if learned is None else INK
+        pen.rounded_rectangle(
+            (left, top, left + width, top + height), 8, LEARNED if learned else PAPER, outline, 2
+        )
+        centre = left + width / 2
+        pen.text((centre, middle - 18 if note else middle), name, INK, _font(28, True), anchor="mm")
+        pen.text((centre, middle + 22), note, SOFT, _font(21), anchor="mm")
+        if index:
+            pen.line((left - gap + 10, middle, left - 12, middle), INK, 3)
+            pen.polygon([(left - 8, middle), (left - 22, middle - 9), (left - 22, middle + 9)], INK)
+    note = "青は、学習済みのまま使うもの。黒い枠は、この課題で足したもの"
+    pen.text((MARGIN, top + height + 14), note, SOFT, _font(24))
+    return np.array(image)
 
 
 def _caption(frame: np.ndarray, title: str, line: str, speed: str) -> np.ndarray:
