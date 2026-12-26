@@ -40,6 +40,7 @@ class Hand:
     goal: Pose = DEFAULT_GOAL
     strength: float = DEFAULT_STRENGTH
     tempo: float = 1.0
+    blur: float = 0.0  # px of noise on every corner of the T this hand sees
 
 
 class Ring2D:

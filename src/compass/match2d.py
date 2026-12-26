@@ -18,6 +18,7 @@ from compass.policy_loader import LoadedPolicy
 GOAL_GAP = 120.0
 HAND_START = 130.0
 MIDDLE = 256.0
+BLUR_STREAM = 7919  # keeps the noise on what a hand sees apart from its diffusion noise
 STRIDE = 5  # ticks between checks for a new action; every hand's period is a multiple of it
 TOUCH_GAP = 2.0
 # Columns of a recorded path.
@@ -28,20 +29,23 @@ T_POSE, HAND_A, HAND_B = slice(0, 3), slice(3, 5), slice(5, 7)
 class Match:
     """A pushes right from the left, B pushes left from the right. `favoured` has the better knob.
 
-    The unfavoured hand has `1 / strength_ratio` of the strength and takes `slowdown` times as long
-    over everything.
+    The unfavoured hand has `1 / strength_ratio` of the strength, takes `slowdown` times as long
+    over everything, and sees the T through `blur` px of noise.
     """
 
     seed: int
     favoured: str
     strength_ratio: float = 1.0
     slowdown: float = 1.0
+    blur: float = 0.0
 
     def ring(self) -> Ring2D:
         rng = np.random.default_rng(self.seed)
         half, angle = GOAL_GAP / 2, DEFAULT_GOAL[2]
-        good = {"strength": DEFAULT_STRENGTH * self.strength_ratio, "tempo": 1.0}
-        poor = {"strength": DEFAULT_STRENGTH, "tempo": 1.0 / self.slowdown}
+        # A ratio below 1 makes the unfavoured hand the stronger one; the weaker always keeps 800.
+        weaker = DEFAULT_STRENGTH / min(self.strength_ratio, 1.0)
+        good = {"strength": weaker * self.strength_ratio, "tempo": 1.0}
+        poor = {"strength": weaker, "tempo": 1.0 / self.slowdown, "blur": self.blur}
         knobs_a, knobs_b = (good, poor) if self.favoured == "A" else (poor, good)
         hands = [
             Hand((MIDDLE - HAND_START, MIDDLE), (MIDDLE + half, MIDDLE, angle), **knobs_a),
@@ -59,6 +63,10 @@ def play(loaded: LoadedPolicy, matches: Sequence[Match], seconds: float = 30.0) 
     """Paths shaped (matches, samples, 7), sampled every 0.1 s: the T's pose, hand A, hand B."""
     rings = [match.ring() for match in matches]
     crews = _crews(loaded, matches, rings)
+    eyes = [
+        [np.random.default_rng([BLUR_STREAM, match.seed, number]) for number in range(2)]
+        for match in matches
+    ]
     targets = np.stack([ring.observe()[0] for ring in rings])
     paths = [[_state(ring) for ring in rings]]
     for tick in range(0, round(seconds / DT), STRIDE):
@@ -67,7 +75,13 @@ def play(loaded: LoadedPolicy, matches: Sequence[Match], seconds: float = 30.0) 
             seen = [ring.observe() for ring in rings]
             for _, rows, agent in due:
                 positions = np.stack([seen[ring][0][hand] for ring, hand in rows])
-                keypoints = np.stack([seen[ring][1][hand] for ring, hand in rows])
+                keypoints = np.stack(
+                    [
+                        seen[ring][1][hand]
+                        + eyes[ring][hand].normal(0.0, rings[ring].hands[hand].blur, size=16)
+                        for ring, hand in rows
+                    ]
+                )
                 for (ring, hand), action in zip(rows, agent.act(positions, keypoints), strict=True):
                     targets[ring, hand] = action
         for ring, target in zip(rings, targets, strict=True):
