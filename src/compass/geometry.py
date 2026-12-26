@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+from shapely.geometry import Polygon
 
 from compass.env_ops import Pose
 
@@ -50,6 +51,10 @@ def t_outline(pose: Pose) -> np.ndarray:
     """The T's outline at `pose` as a closed polygon (first point repeated at the end)."""
     placed = _place(T_LOCAL_OUTLINE, pose)
     return np.vstack([placed, placed[:1]])
+
+
+def t_polygon(pose: Pose) -> Polygon:
+    return Polygon(_place(T_LOCAL_OUTLINE, pose))
 
 
 def _place(local: np.ndarray, pose: Pose) -> np.ndarray:
