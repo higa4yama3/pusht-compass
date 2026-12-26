@@ -7,6 +7,10 @@ stiffness, and the force on a blocked hand is `strength * (target - position)`.
 
 Units are pixels, kilograms and seconds. Reading 1 px as 1 mm, a strength of 800 is 800 N/m and
 a friction of 2000 is 2 N.
+
+`tempo` slows a hand's whole life down: at 0.5 it moves along the same paths in twice the time. The
+force it holds against something blocking it stays the same, so tempo and strength are separate
+knobs.
 """
 
 from __future__ import annotations
@@ -35,12 +39,12 @@ class Hand:
     start: tuple[float, float]
     goal: Pose = DEFAULT_GOAL
     strength: float = DEFAULT_STRENGTH
+    tempo: float = 1.0
 
 
 class Ring2D:
     def __init__(self, hands: Sequence[Hand], t_pose: Pose, friction: float = T_FRICTION) -> None:
         self.hands = tuple(hands)
-        self.strengths = [hand.strength for hand in hands]
         self.space = pymunk.Space()
         self.space.gravity = (0.0, 0.0)
         walls = [
@@ -67,13 +71,13 @@ class Ring2D:
     def get_goal_pose_body(pose: np.ndarray) -> pymunk.Body:
         return PushTEnv.get_goal_pose_body(pose)
 
-    def step(self, targets: np.ndarray) -> None:
-        """Advance one policy step (0.1 s) with every hand heading for its target."""
-        for _ in range(SUBSTEPS):
-            for body, strength, target in zip(self.bodies, self.strengths, targets, strict=True):
-                body.mass = strength / K_P
+    def step(self, targets: np.ndarray, ticks: int = SUBSTEPS) -> None:
+        """Advance `ticks` hundredths of a second with every hand heading for its target."""
+        for _ in range(ticks):
+            for body, hand, target in zip(self.bodies, self.hands, targets, strict=True):
                 offset = pymunk.Vec2d(float(target[0]), float(target[1])) - body.position
-                body.velocity += (K_P * offset - K_V * body.velocity) * DT
+                pull = K_P * hand.tempo**2 * offset - K_V * hand.tempo * body.velocity
+                body.velocity += pull * DT
             self.space.step(DT)
 
     def observe(self) -> tuple[np.ndarray, np.ndarray]:
@@ -94,7 +98,7 @@ class Ring2D:
         return coverage_against(self, goal)
 
     def _add_hand(self, hand: Hand) -> pymunk.Body:
-        body = pymunk.Body(hand.strength / K_P, math.inf)
+        body = pymunk.Body(hand.strength / (K_P * hand.tempo**2), math.inf)
         body.position = hand.start
         self.space.add(body, pymunk.Circle(body, AGENT_RADIUS))
         return body
