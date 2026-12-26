@@ -2,7 +2,8 @@
 
 Same starts as the desk-top baseline (seeds 1000-1019), blown up to the dog's size.
 
-Usage: uv run python scripts/inu_carry.py --device mps
+Usage: uv run python scripts/inu_carry.py --device mps            (gate D2)
+       uv run python scripts/inu_carry.py --moved --device mps    (gate D3: the compass's goal)
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from compass.agent import CompassAgent, PolicyAgent
+from compass.design import MOVED_GOAL
 from compass.env_ops import DEFAULT_GOAL, block_pose, make_env
 from compass.metrics import wilson_interval
 from compass.policy_loader import load_pretrained
@@ -29,21 +31,24 @@ CARRIED, NEEDED, FALLS_ALLOWED = 0.90, 10, 2
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", default="mps", choices=["cpu", "mps"])
+    parser.add_argument("--moved", action="store_true", help="use the goal application 1 moved to")
     args = parser.parse_args()
+    goal = MOVED_GOAL if args.moved else DEFAULT_GOAL
+    output = OUTPUT.with_name("carry_moved.json") if args.moved else OUTPUT
     started = time.perf_counter()
-    model = build()
+    model = build(goal)
     yards = [_yard(model, seed) for seed in SEEDS]
     agent = CompassAgent(
-        PolicyAgent(load_pretrained(device=args.device), SEEDS), [DEFAULT_GOAL] * len(yards)
+        PolicyAgent(load_pretrained(device=args.device), SEEDS), [goal] * len(yards)
     )
     agent.reset()
-    cover, paths = [[y.coverage(DEFAULT_GOAL)] for y in yards], [[_state(y)] for y in yards]
+    cover, paths = [[y.coverage(goal)] for y in yards], [[_state(y)] for y in yards]
     for _ in range(STEPS):
         seen = [yard.observe() for yard in yards]
         actions = agent.act(np.stack([s[0] for s in seen]), np.stack([s[1] for s in seen]))
         for index, (yard, action) in enumerate(zip(yards, actions, strict=True)):
             yard.step(action)
-            cover[index].append(yard.coverage(DEFAULT_GOAL))
+            cover[index].append(yard.coverage(goal))
             paths[index].append(_state(yard))
     best = np.max(cover, axis=1)
     carried, falls = int((best >= CARRIED).sum()), sum(yard.fell for yard in yards)
@@ -71,9 +76,9 @@ def main() -> None:
         }
         for seed, yard, b, c, p in zip(SEEDS, yards, best, cover, paths, strict=True)
     ]
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps({**report, "trials": trials}, separators=(",", ":"))
-    OUTPUT.write_text(text + "\n", encoding="utf-8")
+    output.write_text(text + "\n", encoding="utf-8")
 
 
 def _yard(model, seed: int) -> Yard:
