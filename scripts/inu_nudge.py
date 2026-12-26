@@ -163,19 +163,24 @@ def _push(model, saved: np.ndarray, branch: dict, after_control=None) -> Yard:
     yard = Yard(model, np.array([60.0, 60.0]), (400.0, 400.0, 0.0))
     yard.restore(saved)
     home = yard.hand_px()
-    nearest = nearest_points(t_polygon(yard.t_pose()), Point(*home))[0]
-    away = home - np.array([nearest.x, nearest.y])
-    away /= np.linalg.norm(away)
-    left = 1 if np.random.default_rng([branch["seed"], branch["draw"]]).random() < 0.5 else -1
-    turn = {"none": 0.0, "away": 0.0, "toward": math.pi, "side": left * math.pi / 2}
-    cosine, sine = math.cos(turn[branch["direction"]]), math.sin(turn[branch["direction"]])
-    aim = np.array([cosine * away[0] - sine * away[1], sine * away[0] + cosine * away[1]])
-    yard.shove = branch["force"] * aim
+    yard.shove = branch["force"] * aim(yard, branch["seed"], branch["draw"], branch["direction"])
     for _ in range(PUSH_STEPS):
         yard.step(home, after_control)
     yard.shove = np.zeros(2)
     branch["pushed_px"] = float(np.linalg.norm(yard.hand_px() - home))
     return yard
+
+
+def aim(yard: Yard, seed: int, draw: int, direction: str) -> np.ndarray:
+    """The unit vector of a push: away from the nearest point of the T, towards it, or sideways."""
+    home = yard.hand_px()
+    nearest = nearest_points(t_polygon(yard.t_pose()), Point(*home))[0]
+    away = home - np.array([nearest.x, nearest.y])
+    away /= np.linalg.norm(away)
+    left = 1 if np.random.default_rng([seed, draw]).random() < 0.5 else -1
+    turn = {"none": 0.0, "away": 0.0, "toward": math.pi, "side": left * math.pi / 2}
+    cosine, sine = math.cos(turn[direction]), math.sin(turn[direction])
+    return np.array([cosine * away[0] - sine * away[1], sine * away[0] + cosine * away[1]])
 
 
 def _row(yard: Yard) -> list[float]:
