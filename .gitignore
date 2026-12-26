@@ -13,8 +13,7 @@ outputs/
 
 .DS_Store
 
-# 説明資料、動画の原稿、測定値、事前予想はリポジトリの外に置く
+# 説明資料と動画の原稿はリポジトリの外に置く。
+# 応用2（oshizumo）の事前予想と測定値は predictions/ と results/oyo2/ に入れる
 report/
 video/
-results/
-predictions.md
