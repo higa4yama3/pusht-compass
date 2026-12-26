@@ -6,6 +6,7 @@ the same noise. `carry` plays one of the gates' starts. Takes go to artifacts/ta
 Usage:
   uv run python scripts/inu_takes.py nudge 0 8 --device mps         (share 0 of 8 of all stalls)
   uv run python scripts/inu_takes.py carry 1007 --device mps        (add --moved for the compass)
+  uv run python scripts/inu_takes.py desk 1007 --device mps         (gym-pusht itself, same start)
   uv run python scripts/inu_takes.py list
 """
 
@@ -20,7 +21,7 @@ from inu_carry import _yard
 
 from compass.agent import CompassAgent, PolicyAgent
 from compass.design import MOVED_GOAL
-from compass.env_ops import DEFAULT_GOAL
+from compass.env_ops import DEFAULT_GOAL, block_pose, coverage, make_env
 from compass.policy_loader import load_pretrained
 from compass.yard import build
 
@@ -32,7 +33,7 @@ STOP_AFTER = 12  # policy steps to keep rolling once the T is home
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=["nudge", "carry", "list"])
+    parser.add_argument("kind", choices=["nudge", "carry", "desk", "list"])
     parser.add_argument("numbers", type=int, nargs="*")
     parser.add_argument("--moved", action="store_true")
     parser.add_argument("--device", default="mps", choices=["cpu", "mps"])
@@ -46,6 +47,9 @@ def main() -> None:
         share, shares = args.numbers
         for seed, saved in sorted(inu_nudge.load_stalls().items())[share::shares]:
             _nudge(loaded, seed, saved)
+    elif args.kind == "desk":
+        for seed in args.numbers:
+            _desk(loaded, seed)
     else:
         for seed in args.numbers:
             _carry(loaded, seed, args.moved)
@@ -68,6 +72,23 @@ def _carry(loaded, seed: int, moved: bool) -> None:
     yard, tape = _yard(build(goal), seed), []
     cover = _roll(loaded, [yard], [tape], [seed], goal, CARRY_STEPS, stop=True)
     _save(f"{'moved' if moved else 'carry'}_{seed}", [tape], cover)
+
+
+def _desk(loaded, seed: int) -> None:
+    env = make_env()
+    observation, _ = env.reset(seed=seed)
+    agent = CompassAgent(PolicyAgent(loaded, [seed]), [DEFAULT_GOAL])
+    agent.reset()
+    rows, home = [], 0
+    for _ in range(300):
+        rows.append([*block_pose(env), *observation["agent_pos"], coverage(env)])
+        home += rows[-1][-1] > 0.95
+        if home > 5:
+            break
+        action = agent.act(observation["agent_pos"][None], observation["environment_state"][None])
+        observation, *_ = env.step(action[0].astype(np.float32))
+    np.save(TAKES / f"desk_{seed}.npy", np.array(rows))
+    print(f"desk_{seed}", len(rows) / 10, "s, best", round(max(row[-1] for row in rows), 2))
 
 
 def _roll(loaded, yards, tapes, noise, goal, steps: int, stop: bool = False) -> np.ndarray:

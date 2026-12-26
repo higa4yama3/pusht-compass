@@ -28,7 +28,9 @@ uv run python scripts/inu_carry.py --moved --device mps            # コンパ�
 uv run python scripts/inu_stalls.py 3001 3050 --output results/oyo2/inu/nudge/stalls --device mps  # 立ちすくみを集める
 uv run python scripts/inu_nudge.py run --device mps                # 触らない枝と、押す枝
 uv run python scripts/inu_nudge.py judge                           # 予想との照合
-uv run python scripts/inu_film.py 1006 --device mps                # 動画（ffmpeg が要る）
+uv run python scripts/inu_takes.py nudge 0 1 --device mps          # 動画の素材（carry 1007、carry 1010 --moved、desk 1007 も要る）
+uv run python scripts/inu_movie.py scene 1                         # 場面 1〜9 を描く（macOS の書体と ffmpeg が要る）
+uv run python scripts/inu_movie.py join                            # 1本につなぐ
 ```
 
 立ちすくみは 3001 から 3400 まで50ずつ集めた。同じ seed でも、まとめて計算する数が違うと結果は少し変わる。
@@ -38,6 +40,7 @@ uv run python scripts/inu_film.py 1006 --device mps                # 動画（ff
 | `src/compass/dog.py` | 速度の指令で歩く Go1。胴に付けた摩擦のない円板で押す |
 | `src/compass/yard.py` | 机の世界と犬の世界の変換、大きな T、押し返された分だけ指令を強める踏ん張り |
 | `src/compass/stall.py` | 立ちすくみと、動き出しの定義 |
+| `src/compass/gym.py` | 動画の見た目。動きには影響しない |
 | `src/compass/duel2d.py`、`match2d.py` | 押し相撲（2D）。決着がつかず、採らなかった案 |
 | `assets/go1/` | 犬のモデルと歩く方策。出典とライセンスはこの中の README |
 

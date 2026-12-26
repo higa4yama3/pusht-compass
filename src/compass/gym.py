@@ -1,6 +1,6 @@
-"""A school gymnasium for the film. Only looks: nothing here touches anything.
+"""How the film looks. Only looks: nothing here touches anything.
 
-The T is an exercise mat, the goal is tape on the floorboards, and the dog's belt is a hula hoop.
+A white floor, the T as an exercise mat, the goal as tape, and the dog's belt as a hula hoop.
 Adding these shapes leaves the joints as they are, so recorded takes replay unchanged.
 """
 
@@ -8,9 +8,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from pathlib import Path
 
-import cv2
 import mujoco
 import numpy as np
 
@@ -20,34 +18,34 @@ from compass.geometry import t_outline
 from compass.yard import T_BOXES, describe, to_metres
 
 # Paul Tol's "bright" scheme, which stays apart for colour-blind viewers.
-MAT, TAPE, HOOP, HAND = "#4477AA", "#228833", "#EE6677", "#EE6677"
+MAT, TAPE, HOOP, HAND = "#4477AA", "#228833", "#EE6677", "#CCBB44"
+FLOOR, OLD_TAPE = "#FFFFFF", "#BBBBBB"
 TAPE_HALF_WIDTH = 0.045
 HOOP_THICKNESS = 0.018
-FLOOR_TILE_M = 8.0
-FLOORBOARDS = Path("artifacts/floorboards.png")
 
 
 def model(goal: Pose = DEFAULT_GOAL, width: int = 1920, height: int = 1080) -> mujoco.MjModel:
     spec = describe(goal)
-    _floor(spec)
-    _tape(spec, goal)
+    spec.geom("floor").rgba = _rgba(FLOOR)
+    if goal != DEFAULT_GOAL:
+        _tape(spec, DEFAULT_GOAL, "old", OLD_TAPE)
+    _tape(spec, goal, "tape", TAPE)
     _hoop(spec)
     for index in range(len(T_BOXES)):
         spec.geom(f"load_{index}").rgba = _rgba(MAT)
         spec.delete(spec.geom(f"goal_{index}"))
-    spec.worldbody.lights[0].castshadow = False
-    spec.worldbody.lights[0].diffuse = [0.0, 0.0, 0.0]
-    spec.worldbody.lights[0].specular = [0.0, 0.0, 0.0]
+    for light in list(spec.lights):  # the robot brings a spotlight of its own
+        spec.delete(light)
     spec.worldbody.add_light(
         type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL,
         pos=[0, 0, 8],
         dir=[0.35, 0.45, -1.0],
-        diffuse=[0.55, 0.53, 0.5],
+        diffuse=[0.52, 0.52, 0.52],
         specular=[0.05, 0.05, 0.05],
         castshadow=True,
     )
     built = spec.compile()
-    built.vis.headlight.ambient[:] = 0.42
+    built.vis.headlight.ambient[:] = 0.5
     built.vis.headlight.diffuse[:] = 0.18
     built.vis.headlight.specular[:] = 0.0
     built.vis.global_.offwidth, built.vis.global_.offheight = width, height
@@ -58,70 +56,43 @@ def model(goal: Pose = DEFAULT_GOAL, width: int = 1920, height: int = 1080) -> m
 
 
 def add_hand(scene: mujoco.MjvScene, model, data, shove: np.ndarray) -> None:
-    """An arrow for the push, on the dog's back, pointing the way it is pushed."""
+    """A forearm and an open hand flat against the dog, on the side it is pushed from."""
     size = float(np.linalg.norm(shove))
-    if size < 1e-6 or scene.ngeom >= scene.maxgeom:
+    if size < 1e-6:
         return
     aim = np.array([shove[0] / size, shove[1] / size, 0.0])
-    tip = data.xpos[model.body("a_trunk").id] + np.array([0, 0, 0.1]) - 0.12 * aim
+    side, up = np.array([-aim[1], aim[0], 0.0]), np.array([0.0, 0.0, 1.0])
+    palm = data.xpos[model.body("a_trunk").id] + 0.06 * up - 0.16 * aim
+    capsule = mujoco.mjtGeom.mjGEOM_CAPSULE
+    _segment(scene, capsule, 0.06, palm - 0.04 * aim - 0.03 * up, palm - 0.95 * aim + 0.55 * up)
+    for spread in (-0.07, -0.024, 0.024, 0.07):
+        root = palm + spread * side
+        _segment(scene, capsule, 0.025, root - 0.07 * up, root + 0.17 * up + 0.4 * spread * side)
+    _segment(scene, capsule, 0.026, palm - 0.05 * side, palm - 0.17 * side + 0.08 * up)
+
+
+def _segment(scene: mujoco.MjvScene, kind, radius: float, start, end) -> None:
     geom = scene.geoms[scene.ngeom]
-    mujoco.mjv_initGeom(
-        geom, mujoco.mjtGeom.mjGEOM_ARROW, np.zeros(3), np.zeros(3), np.zeros(9),
-        np.array(_rgba(HAND), dtype=np.float32),
-    )  # fmt: skip
-    mujoco.mjv_connector(geom, mujoco.mjtGeom.mjGEOM_ARROW, 0.07, tip - 0.9 * aim, tip)
+    colour = np.array(_rgba(HAND), dtype=np.float32)
+    mujoco.mjv_initGeom(geom, kind, np.zeros(3), np.zeros(3), np.zeros(9), colour)
+    mujoco.mjv_connector(geom, kind, radius, start, end)
     scene.ngeom += 1
 
 
-def _floor(spec: mujoco.MjSpec) -> None:
-    FLOORBOARDS.parent.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(FLOORBOARDS), _floorboards())
-    spec.add_texture(
-        name="boards", type=mujoco.mjtTexture.mjTEXTURE_2D, file=str(FLOORBOARDS.resolve())
-    )
-    material = spec.add_material(name="boards", reflectance=0.06, specular=0.1, shininess=0.3)
-    material.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = "boards"
-    material.texuniform = True
-    material.texrepeat = [1 / FLOOR_TILE_M, 1 / FLOOR_TILE_M]
-    floor = spec.geom("floor")
-    floor.material = "boards"
-    floor.rgba = [1, 1, 1, 1]
-
-
-def _floorboards(size: int = 4096) -> np.ndarray:
-    """Long narrow boards with their ends staggered, in the colours of varnished maple."""
-    rng = np.random.default_rng(7)
-    rows = 96
-    height = size // rows
-    image = np.zeros((height * rows, size, 3), dtype=np.float32)
-    grain = cv2.GaussianBlur(
-        rng.normal(0, 1, image.shape[:2]).astype(np.float32), (0, 0), 28, sigmaY=0.8
-    )
-    grain /= grain.std()
-    for row in range(rows):
-        top, edges = row * height, np.sort(rng.integers(0, size, 3))
-        for start, end in zip([0, *edges], [*edges, size], strict=True):
-            tone = np.array([126, 178, 214]) * rng.uniform(0.93, 1.05)  # BGR
-            image[top : top + height, start:end] = tone
-            image[top : top + height, max(end - 1, 0) : end] *= 0.72
-        image[top : top + 1] *= 0.78
-    return np.clip(image * (1 + 0.025 * grain[..., None]), 0, 255).astype(np.uint8)
-
-
-def _tape(spec: mujoco.MjSpec, goal: Pose) -> None:
+def _tape(spec: mujoco.MjSpec, goal: Pose, name: str, colour: str) -> None:
     corners = to_metres(t_outline(goal))
     for index, (start, end) in enumerate(itertools.pairwise(corners)):
         middle, along = (start + end) / 2, end - start
         length, turn = float(np.hypot(*along)), math.atan2(along[1], along[0])
         spec.worldbody.add_geom(
-            name=f"tape_{index}",
+            name=f"{name}_{index}",
             type=mujoco.mjtGeom.mjGEOM_BOX,
-            pos=[middle[0], middle[1], 0.002],
+            pos=[middle[0], middle[1], 0.002 if name == "old" else 0.004],
             quat=[math.cos(turn / 2), 0, 0, math.sin(turn / 2)],
             size=[length / 2 + TAPE_HALF_WIDTH, TAPE_HALF_WIDTH, 0.002],
             contype=0,
             conaffinity=0,
-            rgba=_rgba(TAPE),
+            rgba=_rgba(colour),
         )
 
 
