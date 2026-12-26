@@ -37,6 +37,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("first")
     parser.add_argument("last", type=int, nargs="?")
+    parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--device", default="mps", choices=["cpu", "mps"])
     args = parser.parse_args()
     if args.first == "summary":
@@ -79,11 +80,11 @@ def main() -> None:
                 "best_after": float(np.max(cover[index][step:])),
             }
         records.append(record)
-    OUTPUT.mkdir(parents=True, exist_ok=True)
+    args.output.mkdir(parents=True, exist_ok=True)
     name = f"{args.first}_{args.last}"
-    (OUTPUT / f"{name}.json").write_text(json.dumps(records) + "\n", encoding="utf-8")
+    (args.output / f"{name}.json").write_text(json.dumps(records) + "\n", encoding="utf-8")
     np.savez_compressed(
-        OUTPUT / f"{name}.npz", **{str(seeds[i]): s for i, (_, s) in caught.items()}
+        args.output / f"{name}.npz", **{str(seeds[i]): s for i, (_, s) in caught.items()}
     )
     print(
         f"{name}: {len(caught)} stalls in {len(seeds)} runs, {time.perf_counter() - started:.0f}s"
