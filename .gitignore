@@ -12,6 +12,7 @@ outputs/
 *.pt
 
 .DS_Store
+MUJOCO_LOG.TXT
 
 # 説明資料と動画の原稿はリポジトリの外に置く。
 # 応用2（oshizumo）の事前予想と測定値は predictions/ と results/oyo2/ に入れる

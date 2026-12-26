@@ -57,6 +57,10 @@ def add_dog(spec: mujoco.MjSpec, prefix: str, belt_rgba=(0.84, 0.35, 0.19, 1.0))
     text = (ASSETS / "go1_mjx_feetonly.xml").read_text(encoding="utf-8")
     text = text.replace(MENAGERIE_MESHES, f"{ASSETS / 'meshes'}/")
     dog = mujoco.MjSpec.from_string(text)
+    dog.option.iterations, dog.option.ls_iterations = (
+        spec.option.iterations,
+        spec.option.ls_iterations,
+    )
     dog.body("trunk").add_geom(
         name="belt",
         type=mujoco.mjtGeom.mjGEOM_CYLINDER,
