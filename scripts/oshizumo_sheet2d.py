@@ -39,9 +39,13 @@ def _row(match: dict, gap: float) -> np.ndarray:
     path = match["path"]
     picks = np.linspace(0, len(path) - 1, FRAMES).astype(int)
     frames = [_frame(path[step], gap, int(step)) for step in picks]
-    label = f"seed {match['seed']} x{match['ratio']:g} strong {match['strong']} -> {match['place']:+.0f}%"
-    cv2.putText(frames[0], label, (4, 12), cv2.FONT_HERSHEY_SIMPLEX, 0.33, INK, 1, cv2.LINE_AA)
-    return np.hstack(frames)
+    knobs = {key: value for key, value in match.items() if key != "path"}
+    label = " ".join(
+        f"{k}:{v:.3g}" if isinstance(v, float) else f"{k}:{v}" for k, v in knobs.items()
+    )
+    strip = np.hstack(frames)
+    cv2.putText(strip, label, (4, 12), cv2.FONT_HERSHEY_SIMPLEX, 0.33, INK, 1, cv2.LINE_AA)
+    return strip
 
 
 def _frame(state: list[float], gap: float, step: int) -> np.ndarray:
