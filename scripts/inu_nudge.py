@@ -8,6 +8,7 @@ the hand itself did to the T is not counted.
 Usage:
   uv run python scripts/inu_nudge.py run 0 4 --device mps     (part 0 of 4)
   uv run python scripts/inu_nudge.py judge
+  uv run python scripts/inu_nudge.py follow 0 4 --device mps  (untouched and 60 N, for 120 s)
 """
 
 from __future__ import annotations
@@ -37,30 +38,42 @@ ARMS = ((0, "none"), *((force, direction) for force in FORCES for direction in D
 DRAWS = 2  # noise streams per stall
 PUSH_STEPS = 2  # 1 s
 PREDICTED = 60
+FOLLOW_STEPS = 240  # 120 s
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("part", choices=["run", "judge"])
+    parser.add_argument("part", choices=["run", "judge", "follow"])
     parser.add_argument("share", type=int, nargs="?", default=0)
     parser.add_argument("shares", type=int, nargs="?", default=1)
     parser.add_argument("--device", default="mps", choices=["cpu", "mps"])
     args = parser.parse_args()
     if args.part == "judge":
         judge()
+    elif args.part == "follow":
+        arms = [arm for arm in ARMS if arm[0] in (0, PREDICTED)]
+        run(args.share, args.shares, args.device, arms, 1, FOLLOW_STEPS, "follow")
     else:
         run(args.share, args.shares, args.device)
 
 
-def run(share: int, shares: int, device: str) -> None:
+def run(
+    share: int,
+    shares: int,
+    device: str,
+    arms=ARMS,
+    draws: int = DRAWS,
+    steps: int = RESTART_WITHIN,
+    name: str = "branches",
+) -> None:
     started = time.perf_counter()
     stalls = sorted(load_stalls().items())[share::shares]
     model = build()
     branches = [
         {"seed": seed, "force": force, "direction": direction, "draw": draw}
         for seed, _ in stalls
-        for force, direction in ARMS
-        for draw in range(DRAWS)
+        for force, direction in arms
+        for draw in range(draws)
     ]
     saved = dict(stalls)
     yards = [_push(model, saved[branch["seed"]], branch) for branch in branches]
@@ -70,17 +83,19 @@ def run(share: int, shares: int, device: str) -> None:
     )
     agent.reset()
     paths = [[_row(yard)] for yard in yards]
-    for _ in range(RESTART_WITHIN):
+    best = [yard.coverage(DEFAULT_GOAL) for yard in yards]
+    for _ in range(steps):
         seen = [yard.observe() for yard in yards]
         actions = agent.act(np.stack([s[0] for s in seen]), np.stack([s[1] for s in seen]))
         for yard, action, path in zip(yards, actions, paths, strict=True):
             yard.step(action)
             path.append(_row(yard))
-    for branch, yard, path in zip(branches, yards, paths, strict=True):
+        best = [max(b, yard.coverage(DEFAULT_GOAL)) for b, yard in zip(best, yards, strict=True)]
+    for branch, yard, path, top in zip(branches, yards, paths, best, strict=True):
         branch["restarted_after"] = None if yard.fell else restarted(np.array(path))
         branch["fell"] = yard.fell
-        branch["coverage_end"] = yard.coverage(DEFAULT_GOAL)
-    (OUTPUT / f"branches_{share}.json").write_text(json.dumps(branches) + "\n", encoding="utf-8")
+        branch["coverage_end"], branch["coverage_best"] = yard.coverage(DEFAULT_GOAL), top
+    (OUTPUT / f"{name}_{share}.json").write_text(json.dumps(branches) + "\n", encoding="utf-8")
     print(
         f"part {share}: {len(stalls)} stalls, {len(branches)} branches, {time.perf_counter() - started:.0f}s"
     )
