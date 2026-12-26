@@ -158,7 +158,7 @@ def _per_stall(branches, seeds, force: int, direction: str | None = None) -> np.
     )
 
 
-def _push(model, saved: np.ndarray, branch: dict) -> Yard:
+def _push(model, saved: np.ndarray, branch: dict, after_control=None) -> Yard:
     """Bring the stall back and hold still for a second, with or without the hand."""
     yard = Yard(model, np.array([60.0, 60.0]), (400.0, 400.0, 0.0))
     yard.restore(saved)
@@ -172,7 +172,7 @@ def _push(model, saved: np.ndarray, branch: dict) -> Yard:
     aim = np.array([cosine * away[0] - sine * away[1], sine * away[0] + cosine * away[1]])
     yard.shove = branch["force"] * aim
     for _ in range(PUSH_STEPS):
-        yard.step(home)
+        yard.step(home, after_control)
     yard.shove = np.zeros(2)
     branch["pushed_px"] = float(np.linalg.norm(yard.hand_px() - home))
     return yard

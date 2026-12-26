@@ -55,6 +55,10 @@ def to_metres(px: np.ndarray) -> np.ndarray:
 
 
 def build(goal: Pose = DEFAULT_GOAL) -> mujoco.MjModel:
+    return describe(goal).compile()
+
+
+def describe(goal: Pose = DEFAULT_GOAL) -> mujoco.MjSpec:
     """One dog, one T, and the goal painted on the floor."""
     spec = world()
     add_dog(spec, "a_")
@@ -90,7 +94,7 @@ def build(goal: Pose = DEFAULT_GOAL) -> mujoco.MjModel:
         place = to_metres(np.array(goal[:2]) + turn @ np.array(center))
         mark.pos = [place[0], place[1], 0.002]
         mark.quat = [math.cos(goal[2] / 2), 0, 0, math.sin(goal[2] / 2)]
-    return spec.compile()
+    return spec
 
 
 class Yard:
